@@ -34,8 +34,25 @@ fn build_sleeper() {
     println!("cargo:rerun-if-changed=sleeper/build.rs");
 }
 
+fn copy_discord_db() {
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let src = root.join("assets").join("discord_db.json");
+
+    println!("cargo:rerun-if-changed=assets/discord_db.json");
+
+    if !src.exists() {
+        panic!("assets/discord_db.json not found");
+    }
+
+    if let Some(profile_dir) = out.ancestors().nth(3) {
+        let _ = fs::copy(&src, profile_dir.join("discord_db.json"));
+    }
+}
+
 fn main() {
     build_sleeper();
+    copy_discord_db();
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();

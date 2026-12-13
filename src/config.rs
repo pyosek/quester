@@ -15,7 +15,6 @@ pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 pub const RELEASES_API: &str = "https://api.github.com/repos/pyosek/quester/releases/latest";
 pub const RELEASES_PAGE: &str = "https://github.com/pyosek/quester/releases";
 
-
 #[cfg(windows)]
 pub const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 #[cfg(not(windows))]
@@ -31,6 +30,10 @@ pub fn exe_dir() -> PathBuf {
 
 pub fn games_dir() -> PathBuf {
     exe_dir().join("games")
+}
+
+pub fn discord_db_path() -> PathBuf {
+    exe_dir().join("discord_db.json")
 }
 
 #[cfg(windows)]

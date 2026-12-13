@@ -1,7 +1,9 @@
-use crate::config::{Msg, Notifier, DISCORD_DB_URL, UA};
-use serde_json::Value;
+use crate::config::{discord_db_path, Msg, Notifier, DISCORD_DB_URL, UA};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING};
-use std::{thread, time::Duration};
+use serde_json::Value;
+use std::{fs, thread, time::Duration};
+
+const EMBEDDED_DB: &str = include_str!("../assets/discord_db.json");
 
 #[derive(Clone)]
 pub struct Game {
@@ -101,7 +103,7 @@ fn build_games(apps: &[Value]) -> Vec<Game> {
     out
 }
 
-fn safe_json_parse(resp: reqwest::blocking::Response) -> Result<Value, String> {
+fn safe_json_parse(resp: reqwest::blocking::Response) -> Result<(Value, String), String> {
     let status = resp.status();
     let text = resp.text().map_err(|e| format!("read body: {e}"))?;
     let trimmed = text.trim_start();
@@ -112,39 +114,73 @@ fn safe_json_parse(resp: reqwest::blocking::Response) -> Result<Value, String> {
             "HTTP {status}, unexpected body (likely HTML/Cloudflare): {preview}"
         ));
     }
-    serde_json::from_str(&text).map_err(|e| format!("json parse: {e}"))
+    let val = serde_json::from_str(&text).map_err(|e| format!("json parse: {e}"))?;
+    Ok((val, text))
 }
 
-fn fetch(n: Notifier) {
+fn ensure_cache_file() {
+    let p = discord_db_path();
+    if !p.exists() {
+        let _ = fs::write(p, EMBEDDED_DB);
+    }
+}
+
+fn save_cache(text: &str) -> Result<(), String> {
+    let path = discord_db_path();
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, text).map_err(|e| format!("write tmp: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("rename: {e}"))
+}
+
+fn load_cache() -> Result<Vec<Game>, String> {
+    let text = fs::read_to_string(discord_db_path()).map_err(|e| format!("read: {e}"))?;
+    let val: Value = serde_json::from_str(&text).map_err(|e| format!("json: {e}"))?;
+    let apps = val.as_array().ok_or("invalid JSON (not an array)")?;
+    Ok(build_games(apps))
+}
+
+fn fetch_online() -> Result<(Vec<Game>, String), String> {
     let mut h = HeaderMap::new();
     h.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-    let client = match reqwest::blocking::Client::builder()
+    let client = reqwest::blocking::Client::builder()
         .user_agent(UA)
         .default_headers(h)
         .timeout(Duration::from_secs(60))
         .build()
-    {
-        Ok(c) => c,
+        .map_err(|e| format!("client error: {e}"))?;
+    let r = client
+        .get(DISCORD_DB_URL)
+        .send()
+        .map_err(|e| format!("no network: {e}"))?;
+    if !r.status().is_success() {
+        return Err(format!("HTTP error: {}", r.status()));
+    }
+    let (val, text) = safe_json_parse(r)?;
+    let apps = val.as_array().ok_or("invalid JSON (not an array)")?;
+    Ok((build_games(apps), text))
+}
+
+fn fetch(n: Notifier) {
+    ensure_cache_file();
+    match fetch_online() {
+        Ok((games, text)) => {
+            if let Err(e) = save_cache(&text) {
+                n.send(Msg::Log(format!("Discord DB: cache not saved: {e}")));
+            }
+            n.send(Msg::DiscordGames(games));
+        }
         Err(e) => {
-            n.send(Msg::Log(format!("Discord DB client error: {e}")));
-            return;
-        }
-    };
-    match client.get(DISCORD_DB_URL).send() {
-        Ok(r) => {
-            if !r.status().is_success() {
-                n.send(Msg::Log(format!("Discord DB HTTP error: {}", r.status())));
-                return;
-            }
-            match safe_json_parse(r) {
-                Ok(val) => match val.as_array() {
-                    Some(apps) => n.send(Msg::DiscordGames(build_games(apps))),
-                    None => n.send(Msg::Log("Discord DB: invalid JSON".to_string())),
-                },
-                Err(e) => n.send(Msg::Log(format!("Discord DB error: {e}"))),
+            n.send(Msg::Log(format!(
+                "Discord DB online failed ({e}), trying offline"
+            )));
+            match load_cache() {
+                Ok(games) => {
+                    n.send(Msg::Log("Discord DB: using offline discord_db.json".into()));
+                    n.send(Msg::DiscordGames(games));
+                }
+                Err(e2) => n.send(Msg::Log(format!("Discord DB offline failed: {e2}"))),
             }
         }
-        Err(e) => n.send(Msg::Log(format!("No network (Discord): {e}"))),
     }
 }
 
