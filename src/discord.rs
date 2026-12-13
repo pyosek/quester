@@ -3,8 +3,6 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_ENCODING};
 use serde_json::Value;
 use std::{fs, thread, time::Duration};
 
-const EMBEDDED_DB: &str = include_str!("../assets/discord_db.json");
-
 #[derive(Clone)]
 pub struct Game {
     pub name: String,
@@ -118,13 +116,6 @@ fn safe_json_parse(resp: reqwest::blocking::Response) -> Result<(Value, String),
     Ok((val, text))
 }
 
-fn ensure_cache_file() {
-    let p = discord_db_path();
-    if !p.exists() {
-        let _ = fs::write(p, EMBEDDED_DB);
-    }
-}
-
 fn save_cache(text: &str) -> Result<(), String> {
     let path = discord_db_path();
     let tmp = path.with_extension("json.tmp");
@@ -161,7 +152,6 @@ fn fetch_online() -> Result<(Vec<Game>, String), String> {
 }
 
 fn fetch(n: Notifier) {
-    ensure_cache_file();
     match fetch_online() {
         Ok((games, text)) => {
             if let Err(e) = save_cache(&text) {
