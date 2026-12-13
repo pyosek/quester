@@ -2,9 +2,55 @@ name: Build
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main, master]
-  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: quester-windows
+            path: target/release/quester.exe
+          - os: ubuntu-latest
+            artifact: quester-linux
+            path: target/release/quester
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libgl1-mesa-dev
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Show sizes
+        shell: bash
+        run: ls -l "${{ matrix.path }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: errorname: Build
+
+on:
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
