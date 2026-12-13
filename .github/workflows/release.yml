@@ -41,6 +41,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check Discord DB
+        run: |
+          test -s assets/discord_db.json
+          jq -e 'type == "array" and length > 100' assets/discord_db.json > /dev/null
+
   build:
     needs: validate
     strategy:
@@ -88,6 +93,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $pkg | Out-Null
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "target/release/quester.exe" -Destination $pkg
+          Copy-Item "assets/discord_db.json" -Destination $pkg
           Compress-Archive -Path $pkg -DestinationPath "dist/$env:NAME-$env:TAG-windows.zip" -Force
 
       - name: Package (Linux)
@@ -97,6 +103,7 @@ jobs:
         run: |
           mkdir -p "pkg/$NAME" dist
           install -Dm755 target/release/quester "pkg/$NAME/quester"
+          install -Dm644 assets/discord_db.json "pkg/$NAME/discord_db.json"
           tar -C pkg -czf "dist/$NAME-$TAG-linux.tar.gz" "$NAME"
 
       - name: Upload package
